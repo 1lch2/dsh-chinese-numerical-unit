@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="万">
+  <title>中文数字单位</title>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#1f6feb"/>
+  <text x="32" y="26" fill="#ffffff" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',system-ui,sans-serif" font-size="24" font-weight="700" text-anchor="middle">万</text>
+  <text x="32" y="52" fill="#ffffff" opacity="0.82" font-family="'Noto Sans SC','Microsoft YaHei','PingFang SC',system-ui,sans-serif" font-size="20" font-weight="400" letter-spacing="2" text-anchor="middle">2345</text>
+</svg>

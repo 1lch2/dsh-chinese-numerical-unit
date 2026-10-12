@@ -1,0 +1,13 @@
+# Normalize line endings to LF in the repository.
+#
+# The Harness serves client.js and reads the manifest directly from a checkout
+# on the installed platform, while the repository may be cloned from Windows.
+# LF in the repository keeps one authored file identical everywhere.
+* text=auto eol=lf
+
+# Binary or format-sensitive assets: never rewrite their bytes.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary

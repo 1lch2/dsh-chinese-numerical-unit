@@ -1,0 +1,25 @@
+{
+  "name": "@local/dsh-chinese-numerical-unit",
+  "version": "1.0.1",
+  "description": "A DeepSeek Harness bundle that shows token usage in Chinese myriad units (万/亿/兆) with one decimal place.",
+  "license": "MIT",
+  "author": "1lch2",
+  "type": "module",
+  "keywords": ["dsh", "deepseek-harness", "cordis-plugin", "chinese-numerals", "token-usage"],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["index.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md", "AGENTS.md", "LICENSE"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation"]
+    }
+  }
+}

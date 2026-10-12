@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Chinese Numerical Units",
+    "description": "Displays token usage in Chinese myriad units with one decimal place: 1.2亿 tok, 120万 tok, 1.2万 tok. Counts below 10,000 keep the shipped rendering, and no other number changes."
+  }
+}
