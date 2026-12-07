@@ -6,10 +6,10 @@ Guidance for anyone — human or coding agent — changing this repository.
 
 A DeepSeek Harness **bundle** that changes one thing: the numbering rule of
 token usage figures in the Web UI. Every token count becomes a Chinese myriad
-reading with one decimal place (`1.2亿 tok`, `120万 tok`, `1.2万 tok`), and a
-count below 10,000 keeps the shipped rendering. Nothing else in the page may
-change. `README.md` holds the user-facing description; this file holds the rules
-that keep a change safe.
+reading with exactly one decimal place (`1.2亿 tok`, `1200.0万 tok`, `1.2万 tok`),
+and a count below 10,000 keeps the shipped rendering. Nothing else in the page
+may change. `README.md` holds the user-facing description; this file holds the
+rules that keep a change safe.
 
 ## Layout
 
@@ -46,25 +46,52 @@ Run all three after any edit to `client.js`.
    `[data-composer-stat]` readings, a token accounting dialog
    (`[data-turn-usage-details]`, `[data-session-stats-usage]`,
    `[data-session-stats-details]`, or a panel heading carrying the token usage
-   title), and a bare compact reading inside an action button. Never widen this
-   to "any number that looks like a count". The requirement is explicit: other
-   numbers in the Harness UI must not change.
+   title), and the action-bar usage entry, which renders its own label in front
+   of the figure (`用量 16.6M tok`). Never widen this to "any number that looks
+   like a count". The requirement is explicit: other numbers in the Harness UI
+   must not change.
 2. **User content is never a surface.** `isContentIsland` rejects anything inside
    `pre`, `code`, or `[data-document-markdown]`: the sidebar's Markdown and code
    previews are documents the user is reading, and a source line such as
-   ``123,456,789 tok   ->   1.2亿 tok`` reads exactly like a token figure. The
-   bare-reading rule additionally requires the text node to hold one reading and
-   nothing else, which is the second guard against the same mistake.
-3. **Reversibility.** Every write goes into `rewrittenText` with the original
+   ``123,456,789 tok   ->   1.2亿 tok`` reads exactly like a token figure.
+3. **A labelled figure needs two more limits.** The action entry is accepted only
+   when the reading is inside a button whose figures compute to
+   `font-variant-numeric` other than `normal`, and only when a label of at most
+   `LABEL_LIMIT` characters with no digit and no 万亿 precedes the figure. Both
+   limits are load-bearing: without them a chat reply that writes
+   `本轮对话合计消耗 1.2M tok` or `第 3 步 1.2M tok` would be rewritten.
+4. **The action entry shows the exact total.** dsh rounds the compact text before
+   rendering it (`25,682,000` arrives as `25.7M`), so the entry reads
+   `TurnTailChatData.tokenUsage.totalTokens` from the same `ChatSnapshot` the
+   expanded dialog uses, through the dock slot's documented `useChat` selector.
+   Resolution tries the location index (`locations.getTurn` → `nodes.get`), then
+   the materialized-node reader (`nodes.values()`), then the flat `legacy.nodes`
+   slice; never re-derive the total from rendered text when the snapshot has it,
+   because that double rounding is the bug this rule prevents. Missing snapshot
+   data must degrade to the compact conversion, never to a wrong number or a
+   crash.
+5. **Content that predates the observer needs a pass.** The page renders the
+   composer pill and already-ended turns before this plugin's client module
+   loads, and no mutation ever touches those nodes afterwards. `rescanSurfaces()`
+   therefore runs once from the install effect, over
+   `[data-turn-tail]`, `[data-composer-stat]` and the dialog hooks. The
+   `useChat` selector also returns a cheap `nodes:turns:order` signal, and the
+   effect keyed on it rescans when accounting or nodes arrive, which is what
+   upgrades an entry first written from compact text. Removing either path
+   reintroduces "M" on a freshly loaded page or a chip that disagrees with its
+   dialog — both were observed.
+6. **Reversibility.** Every write goes into `rewrittenText` with the original
    value, and `restoreRewrittenText()` puts it back. A new rewrite path that
    skips the record breaks uninstalling the plugin.
-4. **Lifetime.** Resources are created inside a `ctx.effect`-owned component and
+7. **Lifetime.** Resources are created inside a `ctx.effect`-owned component and
    cleaned up by it. The observer's lifetime is React's effect lifetime, not the
    plugin's.
-5. **No other-plugin imports.** Do not require, override, or reach into
-   `@deepseek-ai/dsh-client-*` internals. `client.js` depends on `react` and on
-   DOM hooks only.
-6. **Display resources.** Keep `meta.title`, `meta.description`, and `icon.svg`
+8. **No other-plugin imports.** Do not require, override, or reach into
+   `@deepseek-ai/dsh-client-*` internals: `client.js` depends on `react`, the
+   documented slot props (`useChat`), and DOM hooks only. Slot props and the
+   `ChatSnapshot` contract they receive are the supported seam; a package's
+   private formatters and locale dictionaries are not.
+9. **Display resources.** Keep `meta.title`, `meta.description`, and `icon.svg`
    describing the actual behavior and update the locales whenever behavior
    changes. Also keep the `files` list in `package.json` in sync when adding or
    removing a runtime file.
@@ -90,9 +117,19 @@ stay as constrained as it is today.
 1. `value < 10000` → `null`, meaning "leave the shipped text alone";
 2. otherwise pick the largest unit (兆 / 亿 / 万) not exceeding `value`, convert,
    and round to one decimal place;
-3. if that reading reaches `10000`, the value belongs to the next unit up —
-   re-read with it (`99,999,999` is `1亿`, never `10000万`);
-4. a reading that is a whole number drops the decimal (`12,000,000` is `1200万`).
+3. the decimal is **always** emitted, even as `.0` (`10000` is `1.0万`,
+   `12000000` is `1200.0万`). Do not "tidy" it away: the same total reaches this
+   function both as an exact rendering (`25,682,000`) and as a compact one
+   (`25.7M`), and deciding per value whether to show `.0` made the two forms
+   disagree;
+4. if that reading reaches `10000`, the value belongs to the next unit up —
+   re-read with it (`99,999,999` is `1.0亿`, never `10000.0万`).
+
+The compact text is rounded by dsh before this plugin sees it (`25,682,000`
+arrives as `25.7M`). That is why the action entry reads the exact total from the
+Chat snapshot instead of trusting its own rendered input; only when the snapshot
+carries no accounting for the turn does the compact conversion remain, and then
+`2570.0万` can legitimately differ from the dialog's `2568.2万`.
 
 Recognition (`EXACT_READING`, `COMPACT_READING`, `BARE_READING`,
 `PANEL_NUMBER`, `PANEL_COMPACT`) must keep refusing:
@@ -103,10 +140,14 @@ Recognition (`EXACT_READING`, `COMPACT_READING`, `BARE_READING`,
 - a reading that starts inside a word or a path (`abc1.2M`, `a/1.2M`).
 
 Each of those has a case in `test/format-check.cjs`. Add a case with any change
-to the patterns. The compact patterns are deliberately lookahead-based: an
-optional ` tok` group followed by another assertion backtracks and matches a
-shorter prefix, so the terminator must be expressed as a lookahead, as it is
-now.
+to the patterns. Two traps live in the patterns: the compact form's terminator is
+a lookahead, because an optional ` tok` group followed by another assertion
+backtracks and matches a shorter prefix; and the left boundary is checked in code
+by `startsReading` (Latin word, digit, dot, slash, backslash or hyphen) rather
+than by a lookbehind, because the same pattern is searched from an offset when a
+reading follows a label and a lookbehind would then reject the label's own last
+character. Han characters are deliberately allowed on the left — the shipped
+action renders `用量 16.6M tok` with no separator.
 
 ## Testing notes
 
@@ -120,6 +161,16 @@ now.
   recognition against a minimal fake DOM, whose `matches` must keep accepting
   attribute selectors. A tag-name-only stub passes the dialog case for the wrong
   reason — that happened once.
+- When changing the labelled action path, measure positions from a match's own
+  `index`, never from `0`: `labelLength` once read the combined `16.6M tok` match
+  and computed an 8-character label, and the whole-node remainder check once
+  sliced from `0`, so a mid-node reading looked like it ended the node. Both
+  produced a silently unchanged chip.
+- `dom-check.cjs` fakes a `ChatSnapshot` around `rememberChat` and checks the
+  exact-total path: the entry uses the snapshot's total, an already-rewritten
+  chip upgrades when the total arrives later (the pass parses the shipped text,
+  never its own output), and the compact conversion is the fallback. Extend those
+  cases whenever `resolveTurnTotal` or the `useChat` plumbing changes.
 - Neither test proves what the real page renders. A change to `tokenSurface`,
   `rewriteSubtree`, or the fallback's `computedStyleMap` walk needs a page check;
   in a browser that lacks `computedStyleMap` the fallback declines, which is the
@@ -131,6 +182,15 @@ now.
   `document.querySelector('[data-composer-stat="usage"]').textContent` and
   scanning `document.body.textContent` for remaining `[\d,]{5,} tok` is enough
   for the first two.
+- While mounted, the entry installs a read-only probe at
+  `window.__dshChineseUnitDebug`. Its `chat()` reports whether the Chat snapshot
+  reached the plugin, `turns()` maps resolved turn numbers to exact totals,
+  `chips()` lists each rendered entry's text, and `pills()` lists the composer
+  stats. A "chip disagrees with its dialog" report is diagnosed with
+  `__dshChineseUnitDebug.turns()` and `chips()`: `chat() === false` means the
+  slot prop never delivered, a missing turn in `turns()` means the snapshot has
+  no accounting for it, and a present total next to an unconverted chip means the
+  rescan paths did not run. Remove the probe when it stops earning its keep.
 
 ## Installing a change
 
