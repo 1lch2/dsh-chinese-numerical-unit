@@ -62,6 +62,12 @@ Run all three after any edit to `client.js`.
    `LABEL_LIMIT` characters with no digit and no 万亿 precedes the figure. Both
    limits are load-bearing: without them a chat reply that writes
    `本轮对话合计消耗 1.2M tok` or `第 3 步 1.2M tok` would be rewritten.
+   The entry is classified **before** the dialog-heading marker: after one
+   rewrite its own 万/亿 reading would otherwise satisfy that marker, and every
+   later pass would replace the exact total with the compact conversion (the
+   real-page `630.4万 -> 630.0万` regression). The computed keyword must be
+   compared as text (`String(value)`), because the browser returns a
+   `CSSKeywordValue` object and an object is never `'normal'`.
 4. **The action entry shows the exact total.** dsh rounds the compact text before
    rendering it (`25,682,000` arrives as `25.7M`), so the entry reads
    `TurnTailChatData.tokenUsage.totalTokens` from the same `ChatSnapshot` the
@@ -183,6 +189,10 @@ action renders `用量 16.6M tok` with no separator.
   Extend those cases whenever `resolveTurnTotal`, `sessionTokenTotal`,
   `tokenSurface`'s composer branch, or the `useChat` / `useProjection` plumbing
   changes.
+- The fake DOM derives `textContent` from its children on every read. A copy
+  taken at construction hid the chip's own 万 reading, so the dialog-marker
+  reclassification that downgraded `2568.2万` to `2570.0万` on a rescan passed
+  the suite unnoticed. Never cache `textContent` in the stub.
 - Neither test proves what the real page renders. A change to `tokenSurface`,
   `rewriteSubtree`, or the fallback's `computedStyleMap` walk needs a page check;
   in a browser that lacks `computedStyleMap` the fallback declines, which is the

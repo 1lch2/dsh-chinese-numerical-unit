@@ -36,14 +36,22 @@ function build(name, text, attributes, children) {
     parentElement: null,
     childNodes: [],
     attributes: attributes ?? [],
-    textContent: text ?? '',
     numericStyle: 'normal',
   };
+  // Derived, never cached: the real DOM reflects a rewritten text node at once,
+  // and the surface marker reads ancestors' text. A copy taken at construction
+  // hid the chip's own 万 reading, which is exactly what used to reclassify the
+  // chip as a dialog number on a later pass.
+  Object.defineProperty(node, 'textContent', {
+    configurable: true,
+    get() {
+      if (node.nodeType === 3) return node.nodeValue ?? '';
+      return node.childNodes.map((child) => child.textContent).join('');
+    },
+  });
   for (const child of children ?? []) {
     child.parentElement = name === '#text' ? null : node;
     node.childNodes.push(child);
-    if (child.nodeType === 3) node.textContent += child.nodeValue;
-    else node.textContent += child.textContent;
   }
   // Attributes are `name` or `name=value`; the turn tail carries its number.
   node.getAttribute = (key) => {
@@ -79,6 +87,12 @@ function build(name, text, attributes, children) {
 /** Give one element the tabular figure style a pill puts on its digits span. */
 function markTabular(element) {
   element.numericStyle = 'tabular-nums';
+  return element;
+}
+
+/** Give one element the browser's CSSKeywordValue shape for the figure style. */
+function markKeywordStyle(element, value) {
+  element.numericStyle = { toString: () => value };
   return element;
 }
 
@@ -154,6 +168,15 @@ function turnTailChip(turn, line) {
   return build('div', null, [`data-turn-tail=${turn}`], [
     build('div', null, [], [
       build('button', null, [], [markTabular(build('span', null, [], [build('#text', line)]))]),
+    ]),
+  ]);
+}
+
+/** A button whose figure style is the browser's CSSKeywordValue object shape. */
+function keywordActionReading(styleValue, line) {
+  return build('div', null, [], [
+    build('button', null, [], [
+      markKeywordStyle(build('span', null, [], [build('#text', line)]), styleValue),
     ]),
   ]);
 }
@@ -283,6 +306,33 @@ check(
   'an exact total upgrades a chip already written from compact text',
   `${compactFirst} -> ${exactAfter}`,
   '用量 2570.0万 tok -> 用量 2568.2万 tok',
+);
+
+// The chip's own 万 reading must not turn it into a dialog number on a later
+// pass: the entry is classified before the dialog marker, so every rescan
+// re-reads the exact total instead of applying the compact conversion again.
+rememberChat(chatSnapshot({ 3: EXACT_TOTAL }));
+const rescannedChip = turnTailChip(3, '用量 25.7M tok');
+const firstRescan = rewriteAndRead(rescannedChip);
+const secondRescan = rewriteAndRead(rescannedChip);
+const thirdRescan = rewriteAndRead(rescannedChip);
+check(
+  'a rescan keeps the exact chip reading',
+  `${firstRescan} -> ${secondRescan} -> ${thirdRescan}`,
+  '用量 2568.2万 tok -> 用量 2568.2万 tok -> 用量 2568.2万 tok',
+);
+
+// Browsers hand back a CSSKeywordValue, not the keyword string. Comparing the
+// object to 'normal' accepted every element; the guard must compare its text.
+check(
+  'a non-tabular keyword style is not a reading',
+  rewriteAndRead(keywordActionReading('normal', '1.2M tok')),
+  '1.2M tok',
+);
+check(
+  'a tabular keyword style is still a reading',
+  rewriteAndRead(keywordActionReading('tabular-nums', '1.2M tok')),
+  '120.0万 tok',
 );
 
 rememberChat(chatSnapshot({}));

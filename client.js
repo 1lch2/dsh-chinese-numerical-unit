@@ -463,6 +463,31 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Whether a text node is the reading of a turn action entry.
+     *
+     * The entry is accepted only inside a button, and only when an element on
+     * the way to that button really styles its figures as tabular. The computed
+     * value is `normal` — not `undefined` — for ordinary text, so testing
+     * against `undefined` alone would claim every paragraph; the styled node is
+     * the innermost span rather than the button that `closest` returns, and the
+     * browser reads the keyword back as a CSSKeywordValue whose string is the
+     * CSS text.
+     * @param own - the text node's parent element.
+     * @returns 'reading' when the entry qualifies, else null.
+     */
+    function actionReading(own) {
+      const actions = own.closest('[data-chinese-numerical-unit],button');
+      if (actions === null) return null;
+      for (let style = own; ; style = style.parentElement) {
+        if (style.computedStyleMap !== undefined) {
+          const figures = style.computedStyleMap().get('font-variant-numeric');
+          if (figures !== undefined && String(figures) !== 'normal') return 'reading';
+        }
+        if (style === actions || style.parentElement === null) return null;
+      }
+    }
+
+    /**
      * Find the token surface owning one text node.
      * @param node - the text node being considered.
      * @returns the accepted surface kind, or null to leave the text alone.
@@ -478,6 +503,14 @@ window.__ModuleLoader__.load({
       if (composer !== null) {
         return composer.getAttribute('data-composer-stat') === 'usage' ? 'session' : 'unit';
       }
+      // A completed turn's action entry owns an exact per-turn total, so it is
+      // classified before the dialog walks: after one rewrite its own reading
+      // carries 万/亿, which would otherwise satisfy the dialog-heading marker
+      // below and lock the entry to the compact conversion on every later pass.
+      if (own.closest('[data-turn-tail]') !== null) {
+        const entry = actionReading(own);
+        if (entry !== null) return entry;
+      }
       let element = own;
       let hops = 0;
       while (element !== null && hops < PANEL_ANCESTOR_LIMIT) {
@@ -492,22 +525,7 @@ window.__ModuleLoader__.load({
         element = element.parentElement;
         hops += 1;
       }
-      // Below the turn actions, a usage summary may render a compact reading
-      // with no test hook around it. It is accepted only inside a button, and
-      // only when an element on the way to that button really styles its figures
-      // as tabular. The computed value is `normal` — not `undefined` — for
-      // ordinary text, so testing against `undefined` alone would claim every
-      // paragraph, and the styled node is the innermost span rather than the
-      // button that `closest` returns.
-      const actions = own.closest('[data-chinese-numerical-unit],button');
-      if (actions === null) return null;
-      for (let style = own; ; style = style.parentElement) {
-        if (style.computedStyleMap !== undefined) {
-          const figures = style.computedStyleMap().get('font-variant-numeric');
-          if (figures !== undefined && figures !== 'normal') return 'reading';
-        }
-        if (style === actions || style.parentElement === null) return null;
-      }
+      return actionReading(own);
     }
 
     /**
