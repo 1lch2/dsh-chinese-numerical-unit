@@ -21,12 +21,14 @@ const end = source.indexOf('/**\n     * Find the token surface');
 assert.ok(start !== -1 && end > start, 'located the formatting section');
 
 const helpers = new Function(`${source.slice(start, end)}
-  return { chineseUnitDigits, chineseTokenText, chinesePanelNumber, chineseCompactReading, chineseBareReading, chineseTextNode };`)();
+  return { chineseUnitDigits, chineseTokenText, chinesePanelNumber, chineseCompactReading, chineseBareReading, chineseSessionReading, chineseTextNode };`)();
 
 /** The compact trigger of a turn actions row: `N`, a magnitude letter, and the unit. */
 const turnTrigger = (text) => helpers.chineseTextNode(text, 'reading');
 /** The composer usage pill, which carries its own unit. */
 const pill = (text) => helpers.chineseTextNode(text, 'unit');
+/** The composer usage pill, whose dialog prints the projected exact total. */
+const session = (text, total) => helpers.chineseTextNode(text, 'session', total);
 /** A token accounting dialog row, whose text does not repeat the unit. */
 const dialog = (text) => helpers.chineseTextNode(text, 'exact');
 
@@ -52,6 +54,13 @@ const cases = [
   ['a compact pill', pill('1.2M tok'), '120.0万 tok'],
   ['a rate keeps its suffix', pill('12.5 tok/s'), null],
   ['a rate with a magnitude letter', pill('12.5K tok/s'), null],
+
+  // The composer session pill must show the dialog's exact projected total.
+  ['the session pill uses the dialog total', session('2.4M tok', 2418325), '241.8万 tok'],
+  ['the session pill falls back without a projection', session('2.4M tok', undefined), '240.0万 tok'],
+  ['the session pill groups a total below the myriad', session('8.2K tok', 8192), '8,192 tok'],
+  ['the session pill leaves the cache-hit text alone', session('缓存命中 99.9%', 2418325), null],
+  ['the session pill leaves a rate alone', session('12.5K tok/s', 2418325), null],
 
   // Dialog rows and tooltip headers.
   ['a dialog row', dialog('123,456,789'), '1.2亿'],

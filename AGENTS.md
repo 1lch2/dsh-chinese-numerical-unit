@@ -43,7 +43,9 @@ Run all three after any edit to `client.js`.
 ## Hard constraints
 
 1. **Scope.** Only the three recognized surfaces may be rewritten:
-   `[data-composer-stat]` readings, a token accounting dialog
+   `[data-composer-stat="usage"]` session readings (their exact total comes from
+   the `tokenUsage` projection) and other `[data-composer-stat]` readings, a
+   token accounting dialog
    (`[data-turn-usage-details]`, `[data-session-stats-usage]`,
    `[data-session-stats-details]`, or a panel heading carrying the token usage
    title), and the action-bar usage entry, which renders its own label in front
@@ -70,16 +72,23 @@ Run all three after any edit to `client.js`.
    because that double rounding is the bug this rule prevents. Missing snapshot
    data must degrade to the compact conversion, never to a wrong number or a
    crash.
+   The composer usage pill follows the same rule through the dock slot's
+   `useProjection('tokenUsage')` seat: its dialog prints the exact projected
+   total, so the plugin folds the four disjoint buckets
+   (`uncachedInputTokens + cacheReadTokens + cacheWriteTokens + outputTokens`)
+   and renders that total. `useProjection` is a documented standard slot prop;
+   an absent or malformed projection degrades to the compact conversion.
 5. **Content that predates the observer needs a pass.** The page renders the
    composer pill and already-ended turns before this plugin's client module
    loads, and no mutation ever touches those nodes afterwards. `rescanSurfaces()`
    therefore runs once from the install effect, over
    `[data-turn-tail]`, `[data-composer-stat]` and the dialog hooks. The
    `useChat` selector also returns a cheap `nodes:turns:order` signal, and the
-   effect keyed on it rescans when accounting or nodes arrive, which is what
-   upgrades an entry first written from compact text. Removing either path
-   reintroduces "M" on a freshly loaded page or a chip that disagrees with its
-   dialog — both were observed.
+   projection's total is the second signal, so the effect keyed on both rescans
+   when accounting, nodes, or the session total arrive, which is what upgrades
+   an entry first written from compact text. Removing either path reintroduces
+   "M" on a freshly loaded page or a chip that disagrees with its dialog — both
+   were observed.
 6. **Reversibility.** Every write goes into `rewrittenText` with the original
    value, and `restoreRewrittenText()` puts it back. A new rewrite path that
    skips the record breaks uninstalling the plugin.
@@ -88,8 +97,8 @@ Run all three after any edit to `client.js`.
    plugin's.
 8. **No other-plugin imports.** Do not require, override, or reach into
    `@deepseek-ai/dsh-client-*` internals: `client.js` depends on `react`, the
-   documented slot props (`useChat`), and DOM hooks only. Slot props and the
-   `ChatSnapshot` contract they receive are the supported seam; a package's
+   documented slot props (`useChat`, `useProjection`), and DOM hooks only. Slot
+   props and the contracts they receive are the supported seam; a package's
    private formatters and locale dictionaries are not.
 9. **Display resources.** Keep `meta.title`, `meta.description`, and `icon.svg`
    describing the actual behavior and update the locales whenever behavior
@@ -166,11 +175,14 @@ action renders `用量 16.6M tok` with no separator.
   and computed an 8-character label, and the whole-node remainder check once
   sliced from `0`, so a mid-node reading looked like it ended the node. Both
   produced a silently unchanged chip.
-- `dom-check.cjs` fakes a `ChatSnapshot` around `rememberChat` and checks the
-  exact-total path: the entry uses the snapshot's total, an already-rewritten
-  chip upgrades when the total arrives later (the pass parses the shipped text,
-  never its own output), and the compact conversion is the fallback. Extend those
-  cases whenever `resolveTurnTotal` or the `useChat` plumbing changes.
+- `dom-check.cjs` fakes a `ChatSnapshot` around `rememberChat` and a
+  `tokenUsage` projection around `rememberSessionUsage`, then checks both
+  exact-total paths: each entry uses its exact total, an already-rewritten chip
+  or pill upgrades when the total arrives later (the pass parses the shipped
+  text, never its own output), and the compact conversion is the fallback.
+  Extend those cases whenever `resolveTurnTotal`, `sessionTokenTotal`,
+  `tokenSurface`'s composer branch, or the `useChat` / `useProjection` plumbing
+  changes.
 - Neither test proves what the real page renders. A change to `tokenSurface`,
   `rewriteSubtree`, or the fallback's `computedStyleMap` walk needs a page check;
   in a browser that lacks `computedStyleMap` the fallback declines, which is the
@@ -184,12 +196,14 @@ action renders `用量 16.6M tok` with no separator.
   for the first two.
 - While mounted, the entry installs a read-only probe at
   `window.__dshChineseUnitDebug`. Its `chat()` reports whether the Chat snapshot
-  reached the plugin, `turns()` maps resolved turn numbers to exact totals,
-  `chips()` lists each rendered entry's text, and `pills()` lists the composer
-  stats. A "chip disagrees with its dialog" report is diagnosed with
-  `__dshChineseUnitDebug.turns()` and `chips()`: `chat() === false` means the
-  slot prop never delivered, a missing turn in `turns()` means the snapshot has
-  no accounting for it, and a present total next to an unconverted chip means the
+  reached the plugin, `session()` reports the resolved session total, `turns()`
+  maps resolved turn numbers to exact totals, `chips()` lists each rendered
+  entry's text, and `pills()` lists the composer stats. A "chip disagrees with
+  its dialog" report is diagnosed with `__dshChineseUnitDebug.turns()` and
+  `chips()`; a "session pill disagrees with its dialog" report with `session()`
+  and `pills()`: `chat() === false` or `session() === undefined` means the slot
+  prop never delivered, a missing turn in `turns()` means the snapshot has no
+  accounting for it, and a present total next to an unconverted chip means the
   rescan paths did not run. Remove the probe when it stops earning its keep.
 
 ## Installing a change

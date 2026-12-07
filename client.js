@@ -33,6 +33,11 @@
  * snapshot has no accounting for the turn, the pill keeps its converted compact
  * text.
  *
+ * The composer's session usage pill is aligned the same way. Its dialog prints
+ * the exact total from the `tokenUsage` projection while the pill itself is
+ * handed only the compact text, so the plugin reads that projection through the
+ * dock slot's documented `useProjection` seat and shows the dialog's number.
+ *
  * Documents and code are never a surface: text inside `pre`, `code`, or the
  * sidebar's Markdown preview (`[data-document-markdown]`) is content the user is
  * reading, and a line such as `123,456,789 tok -> 1.2亿 tok` would otherwise
@@ -171,6 +176,38 @@ window.__ModuleLoader__.load({
       if (usage === null || usage === undefined) return undefined;
       const total = usage.totalTokens;
       return typeof total === 'number' && Number.isFinite(total) ? total : undefined;
+    }
+
+    /**
+     * Latest exact session total, mirrored from the `tokenUsage` projection the
+     * composer usage pill and its dialog both read.
+     */
+    let latestSessionTotal;
+
+    /**
+     * Fold the four disjoint session buckets into the total the usage pill's
+     * dialog prints. The shipped dialog sums billed prompt plus output, and the
+     * four projection buckets are those components.
+     * @param usage - the `tokenUsage` projection value, when available.
+     * @returns the exact session total, or undefined outside the contract.
+     */
+    function sessionTokenTotal(usage) {
+      if (usage === null || usage === undefined) return undefined;
+      const buckets = [usage.uncachedInputTokens, usage.cacheReadTokens, usage.cacheWriteTokens, usage.outputTokens];
+      let total = 0;
+      for (const bucket of buckets) {
+        if (typeof bucket !== 'number' || !Number.isFinite(bucket) || bucket < 0) return undefined;
+        total += bucket;
+      }
+      return Number.isFinite(total) ? total : undefined;
+    }
+
+    /**
+     * Remember the exact session total for the rewrite pass.
+     * @param usage - the value the `useProjection` seat receives for `tokenUsage`.
+     */
+    function rememberSessionUsage(usage) {
+      latestSessionTotal = sessionTokenTotal(usage);
     }
 
     /**
@@ -335,6 +372,28 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Rewrite the composer usage pill's reading.
+     *
+     * The pill is handed the compact session text (`2.4M tok`) while its dialog
+     * prints the exact total from the same projection, so the exact total wins
+     * when the projection has it. Only a bare reading that carries the pill's
+     * own unit is replaced; any other text keeps the numbered-text rule.
+     * @param text - the text node's rendered value.
+     * @param exactTotal - the session's exact total, when the projection has it.
+     * @returns the rewritten text, or null when no reading qualifies.
+     */
+    function chineseSessionReading(text, exactTotal) {
+      if (exactTotal === undefined) return chineseTokenText(text);
+      const trimmed = text.trim();
+      const bare = BARE_READING.exec(trimmed);
+      if (bare === null || bare.index !== 0) return chineseTokenText(text);
+      const rest = trimmed.slice(bare[0].length);
+      if (rest !== '' && rest !== ' tok') return chineseTokenText(text);
+      const at = text.indexOf(trimmed);
+      return `${text.slice(0, at)}${chineseExactCount(exactTotal)}${text.slice(at + bare[0].length)}`;
+    }
+
+    /**
      * Resolve the exact total for the turn that owns one text node.
      * @param node - a text node on a token surface.
      * @returns the exact total, or undefined outside a turn tail or without data.
@@ -390,6 +449,7 @@ window.__ModuleLoader__.load({
     function chineseTextNode(text, surface, exactTotal) {
       if (surface === 'exact') return chinesePanelNumber(text);
       if (surface === 'unit') return chineseTokenText(text);
+      if (surface === 'session') return chineseSessionReading(text, exactTotal);
       const trimmed = text.trim();
       const bare = BARE_READING.exec(trimmed);
       if (bare !== null && bare.index === 0) {
@@ -411,7 +471,13 @@ window.__ModuleLoader__.load({
       const own = node.parentElement;
       if (own === null) return null;
       if (isContentIsland(own)) return null;
-      if (own.closest('[data-composer-stat]') !== null) return 'unit';
+      // The composer's usage pill and its dialog read one projection; the pill
+      // receives only the compact rendering, so its reading may use the exact
+      // total. Any other dock pill keeps the numbered-text rule.
+      const composer = own.closest('[data-composer-stat]');
+      if (composer !== null) {
+        return composer.getAttribute('data-composer-stat') === 'usage' ? 'session' : 'unit';
+      }
       let element = own;
       let hops = 0;
       while (element !== null && hops < PANEL_ANCESTOR_LIMIT) {
@@ -473,7 +539,9 @@ window.__ModuleLoader__.load({
       const shipped = recorded !== undefined && current === recorded.applied ? recorded.original : current;
       const surface = tokenSurface(node);
       if (surface === null) return;
-      const exactTotal = surface === 'reading' ? exactTotalFor(node) : undefined;
+      const exactTotal = surface === 'reading'
+        ? exactTotalFor(node)
+        : surface === 'session' ? latestSessionTotal : undefined;
       const rewritten = chineseTextNode(shipped, surface, exactTotal);
       if (rewritten === null || rewritten === current) return;
       node.nodeValue = rewritten;
@@ -536,6 +604,7 @@ window.__ModuleLoader__.load({
       if (typeof window === 'undefined' || typeof document === 'undefined') return;
       window[DEBUG_KEY] = {
         chat: () => latestChat !== null && latestChat !== undefined,
+        session: () => latestSessionTotal,
         turns: () => {
           const totals = {};
           const ends = latestChat === null || latestChat === undefined ? undefined : latestChat.legacy;
@@ -615,13 +684,18 @@ window.__ModuleLoader__.load({
      * keeps the latest Chat snapshot for the rewrite pass and returns a cheap
      * primitive that changes whenever accounting or nodes arrive, so the pass
      * re-runs and upgrades an entry that was first written from compact text.
-     * @param props - dock slot props, including the Chat selector hook.
+     * The `useProjection` seat supplies the session's exact total for the
+     * composer usage pill the same way.
+     * @param props - dock slot props, including the Chat and projection seats.
      * @returns the hidden marker element.
      */
-    function UnitWatcher({ useChat }) {
-      // The slot always supplies this hook; the guard only keeps a different
-      // host from crashing the entry, and it is constant for the component's life.
+    function UnitWatcher({ useChat, useProjection }) {
+      // The slot always supplies these seats; the guards only keep a different
+      // host from crashing the entry, and each is constant for the component's life.
       const signal = useChat === undefined ? '' : useChat(chatSignal);
+      const sessionUsage = useProjection === undefined ? undefined : useProjection('tokenUsage');
+      rememberSessionUsage(sessionUsage);
+      const sessionSignal = latestSessionTotal === undefined ? '' : String(latestSessionTotal);
       React.useEffect(function install() {
         if (observer !== null) return function keep() {};
         const watcher = new MutationObserver(handleMutations);
@@ -639,7 +713,7 @@ window.__ModuleLoader__.load({
       }, []);
       React.useEffect(function refresh() {
         rescanSurfaces();
-      }, [signal]);
+      }, [signal, sessionSignal]);
       return React.createElement('span', {
         hidden: true,
         'data-chinese-numerical-unit': '',

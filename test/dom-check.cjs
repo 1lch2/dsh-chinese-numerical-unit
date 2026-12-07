@@ -110,9 +110,12 @@ const helpers = new Function(
   'document',
   'NodeFilter',
   `${source.slice(start, end)}
-   return { rewriteSubtree, rememberChat, resolveTurnTotal, chineseExactCount, rescanSurfaces };`,
+   return {
+     rewriteSubtree, rememberChat, rememberSessionUsage, sessionTokenTotal,
+     resolveTurnTotal, chineseExactCount, rescanSurfaces,
+   };`,
 )(sandbox.document, sandbox.NodeFilter);
-const { rewriteSubtree, rememberChat } = helpers;
+const { rewriteSubtree, rememberChat, rememberSessionUsage } = helpers;
 
 /** Point the fake document at a fixed set of surface roots for a rescan. */
 function stubSurfaces(roots) {
@@ -186,6 +189,16 @@ function plainButton(line) {
 /** The composer usage pill, marked by its renderer hook. */
 function composerPill(line) {
   return build('div', null, ['data-composer-stat'], [build('span', null, [], [build('#text', line)])]);
+}
+
+/** The composer's session usage pill: its stat id selects the projected total. */
+function composerUsagePill(line) {
+  return build('div', null, ['data-composer-stat=usage'], [build('span', null, [], [build('#text', line)])]);
+}
+
+/** The composer's activity pill: counts and speed keep the shipped rule. */
+function composerActivityPill(line) {
+  return build('div', null, ['data-composer-stat=activity'], [build('span', null, [], [build('#text', line)])]);
 }
 
 /** A token accounting dialog row. */
@@ -290,17 +303,62 @@ check('the exact renderer groups below ten thousand', helpers.chineseExactCount(
 check('the exact renderer reads 万 above ten thousand', helpers.chineseExactCount(EXACT_TOTAL), '2568.2万');
 check('the exact renderer keeps a zero decimal', helpers.chineseExactCount(12000000), '1200.0万');
 
+// ── The composer session pill must show its dialog's exact total ─────────────
+
+const SESSION_USAGE = {
+  uncachedInputTokens: 2891,
+  cacheReadTokens: 2410000,
+  cacheWriteTokens: 0,
+  outputTokens: 5434,
+};
+rememberSessionUsage(SESSION_USAGE);
+check('the session total folds the four projection buckets', helpers.sessionTokenTotal(SESSION_USAGE), 2418325);
+check(
+  'the composer usage pill uses the projected total',
+  rewriteAndRead(composerUsagePill('2.4M tok')),
+  '241.8万 tok',
+);
+check(
+  'the composer activity pill keeps its rate',
+  rewriteAndRead(composerActivityPill('1.2K tok/s')),
+  '1.2K tok/s',
+);
+rememberSessionUsage(undefined);
+check(
+  'without the projection the usage pill keeps its compact reading',
+  rewriteAndRead(composerUsagePill('2.4M tok')),
+  '240.0万 tok',
+);
+
+const upgradedPill = composerUsagePill('2.4M tok');
+const compactPill = rewriteAndRead(upgradedPill);
+rememberSessionUsage(SESSION_USAGE);
+const exactPill = rewriteAndRead(upgradedPill);
+check(
+  'a later projection upgrades the usage pill written from compact text',
+  `${compactPill} -> ${exactPill}`,
+  '240.0万 tok -> 241.8万 tok',
+);
+rememberSessionUsage(undefined);
+
 // ── Content rendered before the observer existed must still be converted ─────
 rememberChat(chatSnapshot({ 9: EXACT_TOTAL }));
+rememberSessionUsage(SESSION_USAGE);
 const pillBefore = composerPill('16.6M tok');
+const sessionBefore = composerUsagePill('2.4M tok');
 const chipBefore = turnTailChip(9, '用量 25.7M tok');
 const plainBefore = proseParagraph('1.2M tok');
-stubSurfaces([pillBefore, chipBefore, plainBefore]);
+stubSurfaces([pillBefore, sessionBefore, chipBefore, plainBefore]);
 helpers.rescanSurfaces();
 check(
   'the page-load pass converts a pill rendered before the observer',
   textNodesOf(pillBefore).map((node) => node.nodeValue).join(''),
   '1660.0万 tok',
+);
+check(
+  'the page-load pass resolves the usage pill through the projection',
+  textNodesOf(sessionBefore).map((node) => node.nodeValue).join(''),
+  '241.8万 tok',
 );
 check(
   'the page-load pass resolves the chip through the snapshot',
@@ -313,6 +371,7 @@ check(
   '1.2M tok',
 );
 stubSurfaces([]);
+rememberSessionUsage(undefined);
 
 console.log(failed === 0 ? 'ALL DOM CASES PASS' : `${failed} DOM CASES FAILED`);
 process.exitCode = failed === 0 ? 0 : 1;
