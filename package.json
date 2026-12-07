@@ -5,7 +5,7 @@
   "license": "MIT",
   "author": "1lch2",
   "type": "module",
-  "keywords": ["dsh", "deepseek-harness", "cordis-plugin", "chinese-numerals", "token-usage"],
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "cordis-plugin", "chinese-numerals", "token-usage"],
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
