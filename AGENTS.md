@@ -6,10 +6,11 @@ Guidance for anyone — human or coding agent — changing this repository.
 
 A DeepSeek Harness **bundle** that changes one thing: the numbering rule of
 token usage figures in the Web UI. Every token count becomes a Chinese myriad
-reading with exactly one decimal place (`1.2亿 tok`, `1200.0万 tok`, `1.2万 tok`),
-and a count below 10,000 keeps the shipped rendering. Nothing else in the page
-may change. `README.md` holds the user-facing description; this file holds the
-rules that keep a change safe.
+reading with the configured decimal count — one by default, 0 to 3 from the
+settings row (`1.2亿 tok`, `1200.0万 tok`, `1.2万 tok`) — and a count below
+10,000 keeps the shipped rendering. Nothing else in the page may change.
+`README.md` holds the user-facing description; this file holds the rules that
+keep a change safe.
 
 ## Layout
 
@@ -18,7 +19,7 @@ rules that keep a change safe.
 | `package.json` | bundle manifest: `dsh.bundle.patch` plus the `dsh.client` browser half |
 | `cordis.patch.yml` | the one Loader row that names this package |
 | `index.js` | Host half. Deliberately empty — every change happens in the page |
-| `client.js` | the whole plugin: numbering rule, surface recognition, DOM rewriting |
+| `client.js` | the whole plugin: numbering rule, surface recognition, DOM rewriting, settings row |
 | `locale/en.json`, `locale/zh.json` | `meta.title` / `meta.description` for the plugin list |
 | `icon.svg` | the plugin's list icon |
 | `test/format-check.cjs` | asserts the numbering rule, run with plain `node` |
@@ -110,6 +111,14 @@ Run all three after any edit to `client.js`.
    describing the actual behavior and update the locales whenever behavior
    changes. Also keep the `files` list in `package.json` in sync when adding or
    removing a runtime file.
+10. **The decimal count is a client-local setting.** The General → Display row
+   (`settings.general.group.display.item`) owns it; a slider change writes
+   `fractionDigits` and re-runs `rescanSurfaces()` so every already-rewritten
+   node is re-derived from its recorded shipped text (never re-read the
+   plugin's own output). The choice persists in `localStorage` under
+   `dsh-chinese-numerical-unit:fractionDigits`; a blocked storage must keep the
+   in-memory choice working. The Host half stays inert, so this bundle still
+   declares no runtime dependencies and needs no settings document schema.
 
 ## Why the plugin rewrites text instead of rendering a slot
 
@@ -131,10 +140,11 @@ stay as constrained as it is today.
 
 1. `value < 10000` → `null`, meaning "leave the shipped text alone";
 2. otherwise pick the largest unit (兆 / 亿 / 万) not exceeding `value`, convert,
-   and round to one decimal place;
-3. the decimal is **always** emitted, even as `.0` (`10000` is `1.0万`,
-   `12000000` is `1200.0万`). Do not "tidy" it away: the same total reaches this
-   function both as an exact rendering (`25,682,000`) and as a compact one
+   and round to the configured decimal count;
+3. the configured decimal count is **always** emitted (`10000` is `1.0万` and
+   `12000000` is `1200.0万` at the default one place; at zero places they are
+   `1万` and `1200万`). Do not "tidy" the decimals away: the same total reaches
+   this function both as an exact rendering (`25,682,000`) and as a compact one
    (`25.7M`), and deciding per value whether to show `.0` made the two forms
    disagree;
 4. if that reading reaches `10000`, the value belongs to the next unit up —
@@ -193,6 +203,9 @@ action renders `用量 16.6M tok` with no separator.
   taken at construction hid the chip's own 万 reading, so the dialog-marker
   reclassification that downgraded `2568.2万` to `2570.0万` on a rescan passed
   the suite unnoticed. Never cache `textContent` in the stub.
+- `format-check.cjs` also drives `setFractionDigits` through 0, 1, 2 and 3
+  places and checks the clamp (`9` → 3, `-2` → 0, non-numeric → the default).
+  Add a case when the rounding or unit-carry rule changes.
 - Neither test proves what the real page renders. A change to `tokenSurface`,
   `rewriteSubtree`, or the fallback's `computedStyleMap` walk needs a page check;
   in a browser that lacks `computedStyleMap` the fallback declines, which is the

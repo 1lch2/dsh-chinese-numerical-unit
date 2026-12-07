@@ -12,6 +12,7 @@
  *
  *   - every count is read in its largest unit with one decimal place
  *     (`123,456,789 tok` becomes `1.2亿 tok`, `12.3K tok` becomes `1.2万 tok`)
+ *     by default; the Settings row chooses 0 to 3 decimal places instead
  *   - a count below 10,000 has no myriad part and keeps the shipped rendering
  *
  * Three surfaces are recognized and nothing else is:
@@ -57,6 +58,70 @@ window.__ModuleLoader__.load({
       [1e8, '亿'],
       [1e4, '万'],
     ];
+
+    /** Decimal places used when the browser stores no choice. */
+    const DEFAULT_FRACTION_DIGITS = 1;
+    /** Highest decimal count the settings slider offers. */
+    const MAX_FRACTION_DIGITS = 3;
+    /** Browser-local storage key holding the chosen decimal places. */
+    const FRACTION_DIGITS_KEY = 'dsh-chinese-numerical-unit:fractionDigits';
+
+    /** Decimal places the readings currently keep; the settings row owns it. */
+    let fractionDigits = DEFAULT_FRACTION_DIGITS;
+
+    /**
+     * Read the persisted decimal count.
+     * @returns the stored 0..3 count, or null when absent or unreadable.
+     */
+    function storedFractionDigits() {
+      try {
+        if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
+        const raw = localStorage.getItem(FRACTION_DIGITS_KEY);
+        if (raw === null) return null;
+        const digits = Number(raw);
+        return Number.isInteger(digits) && digits >= 0 && digits <= MAX_FRACTION_DIGITS ? digits : null;
+      } catch (_unavailable) {
+        return null;
+      }
+    }
+
+    /**
+     * Persist one decimal count; blocked storage only costs the choice after a
+     * reload and never breaks the live update.
+     * @param digits - the count now in force.
+     */
+    function storeFractionDigits(digits) {
+      try {
+        if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+        localStorage.setItem(FRACTION_DIGITS_KEY, String(digits));
+      } catch (_unavailable) {
+        // Private mode or a full quota: the choice still applies this session.
+      }
+    }
+
+    /**
+     * Choose how many decimal places every reading keeps.
+     *
+     * The live page keeps its applied readings, so the pass re-derives each one
+     * from the shipped text: a precision change is visible without a reload.
+     * @param value - requested places, clamped to the offered 0..3 range.
+     * @param persist - false skips the localStorage write.
+     * @returns the count now in force.
+     */
+    function setFractionDigits(value, persist) {
+      const requested = Number(value);
+      fractionDigits = Number.isFinite(requested)
+        ? Math.min(MAX_FRACTION_DIGITS, Math.max(0, Math.round(requested)))
+        : DEFAULT_FRACTION_DIGITS;
+      if (persist !== false) storeFractionDigits(fractionDigits);
+      if (typeof rescanSurfaces === 'function') rescanSurfaces();
+      return fractionDigits;
+    }
+
+    {
+      const stored = storedFractionDigits();
+      if (stored !== null) fractionDigits = stored;
+    }
 
     /**
      * Shipped digits are plain decimal, so no locale-specific parsing is
@@ -221,21 +286,23 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Render a non-negative token count with Chinese myriad grouping, always
-     * with exactly one decimal place.
+     * Render a non-negative token count with Chinese myriad grouping, keeping
+     * the configured number of decimal places (one by default).
      *
      * A count below 10,000 has no myriad part and is left exactly as the shipped
      * renderer produced it. A larger count is read in the largest unit it
      * reaches — 兆, 亿, then 万 — so `1234567` becomes `123.5万` and `123456789`
-     * becomes `1.2亿`. The decimal is kept even when it is zero (`12000000` is
-     * `1200.0万`, `10000` is `1.0万`), because the same total arrives here in
-     * both an exact and a compact shipped form and a per-value decision to drop
-     * the `.0` made the two forms disagree.
+     * becomes `1.2亿` at the default precision. The configured decimal count is
+     * always emitted, even when zero (`12000000` is `1200.0万` at one place,
+     * `1200万` at none), because the same total arrives here in both an exact
+     * and a compact shipped form and a per-value decision to drop the `.0` made
+     * the two forms disagree.
      * @param value - a finite, non-negative token count.
      * @returns the grouped reading, or null when the shipped text should stand.
      */
     function chineseUnitDigits(value) {
       if (!(value >= 1e4)) return null;
+      const scale = 10 ** fractionDigits;
       let index = MYRIAD_UNITS.length - 1;
       for (let candidate = 0; candidate < MYRIAD_UNITS.length; candidate += 1) {
         if (value >= MYRIAD_UNITS[candidate][0]) {
@@ -243,14 +310,14 @@ window.__ModuleLoader__.load({
           break;
         }
       }
-      let reading = Math.round((value / MYRIAD_UNITS[index][0]) * 10) / 10;
+      let reading = Math.round((value / MYRIAD_UNITS[index][0]) * scale) / scale;
       // A reading that rounds up to a whole 10,000 of its unit belongs to the
       // next unit: `99999999` is `1.0亿`, never `10000.0万`.
       if (reading >= 1e4 && index > 0) {
         index -= 1;
-        reading = Math.round((value / MYRIAD_UNITS[index][0]) * 10) / 10;
+        reading = Math.round((value / MYRIAD_UNITS[index][0]) * scale) / scale;
       }
-      return reading.toFixed(1) + MYRIAD_UNITS[index][1];
+      return reading.toFixed(fractionDigits) + MYRIAD_UNITS[index][1];
     }
 
     /**
@@ -623,6 +690,7 @@ window.__ModuleLoader__.load({
       window[DEBUG_KEY] = {
         chat: () => latestChat !== null && latestChat !== undefined,
         session: () => latestSessionTotal,
+        digits: () => fractionDigits,
         turns: () => {
           const totals = {};
           const ends = latestChat === null || latestChat === undefined ? undefined : latestChat.legacy;
@@ -689,6 +757,99 @@ window.__ModuleLoader__.load({
       rewrittenText.clear();
     }
 
+    /** Locale namespace owning this plugin's settings-row copy. */
+    const SETTINGS_NS = 'chinese-numerical-unit';
+    /** Settings-row copy; locales without an entry fall back to English. */
+    const SETTINGS_COPY = {
+      zh: {
+        'settings.decimals.title': 'Token 用量小数位',
+        'settings.decimals.description': '万 / 亿 / 兆 读数保留的位数，改动立即生效。',
+        'settings.decimals.sample': '例如 {reading}',
+      },
+      en: {
+        'settings.decimals.title': 'Token decimal places',
+        'settings.decimals.description': 'Digits kept in 万/亿/兆 readings; changes apply immediately.',
+        'settings.decimals.sample': 'e.g. {reading}',
+      },
+    };
+
+    /** Row chrome matching the shipped General → Display preferences. */
+    const ROW_STYLE = {
+      display: 'flex',
+      alignItems: 'center',
+      gap: 8,
+      padding: '16px 0',
+      borderBottom: '0.5px solid var(--dsw-alias-border-l2)',
+    };
+    const ROW_TEXT_STYLE = {
+      flex: 1,
+      minWidth: 0,
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 4,
+      paddingRight: 48,
+    };
+    const ROW_TITLE_STYLE = {
+      fontSize: 14,
+      fontWeight: 400,
+      lineHeight: '22px',
+      color: 'var(--dsw-alias-label-primary)',
+    };
+    const ROW_DESCRIPTION_STYLE = {
+      fontSize: 12,
+      fontWeight: 400,
+      lineHeight: '18px',
+      color: 'var(--dsw-alias-label-tertiary)',
+    };
+    const ROW_CONTROL_STYLE = { flex: 'none', display: 'flex', alignItems: 'center', gap: 12 };
+    const SLIDER_STYLE = { width: 132, cursor: 'pointer', accentColor: 'var(--dsw-alias-brand-primary)' };
+    const SAMPLE_STYLE = {
+      minWidth: 76,
+      textAlign: 'right',
+      fontSize: 13,
+      lineHeight: '20px',
+      color: 'var(--dsw-alias-label-secondary)',
+      fontVariantNumeric: 'tabular-nums',
+    };
+
+    /**
+     * Settings row that chooses how many decimals every reading keeps.
+     *
+     * The range input publishes on `input`, so the choice applies while it
+     * moves and never needs a save button. Its sample shows the live precision
+     * for an unrelated constant, so the row reads as feedback rather than as a
+     * second figure.
+     * @param props - the slot's locale seat.
+     * @returns the display-preference row.
+     */
+    function DecimalPlacesRow({ t }) {
+      const [digits, setDigits] = React.useState(fractionDigits);
+      const sample = chineseExactCount(12345678);
+      const change = (event) => {
+        setFractionDigits(Number(event.currentTarget.value));
+        setDigits(fractionDigits);
+      };
+      return React.createElement('div', { style: ROW_STYLE },
+        React.createElement('div', { style: ROW_TEXT_STYLE },
+          React.createElement('div', { style: ROW_TITLE_STYLE }, t('settings.decimals.title')),
+          React.createElement('div', { style: ROW_DESCRIPTION_STYLE }, t('settings.decimals.description')),
+        ),
+        React.createElement('div', { style: ROW_CONTROL_STYLE },
+          React.createElement('input', {
+            type: 'range',
+            min: 0,
+            max: MAX_FRACTION_DIGITS,
+            step: 1,
+            value: digits,
+            'aria-label': t('settings.decimals.title'),
+            onChange: change,
+            style: SLIDER_STYLE,
+          }),
+          React.createElement('span', { style: SAMPLE_STYLE }, t('settings.decimals.sample', { reading: sample })),
+        ),
+      );
+    }
+
     /**
      * Composer dock entry that owns the page-level watcher.
      *
@@ -740,13 +901,22 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots'],
+      inject: ['slots', 'locale'],
       apply(ctx) {
+        ctx.effect(() => ctx.locale.register(SETTINGS_NS, SETTINGS_COPY), 'chinese-numerical-unit: settings copy');
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock',
           id: 'chinese-numerical-unit',
           order: 90,
         }, UnitWatcher));
+        // The General → Display group owns this row; `slots.inject` waits for
+        // that surface, so a host without the settings UI shows nothing.
+        ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
+          name: 'settings.general.group.display.item',
+          id: 'chinese-numerical-unit-decimals',
+          order: 31,
+          locale: SETTINGS_NS,
+        }, DecimalPlacesRow));
       },
     };
   },

@@ -21,7 +21,7 @@ const end = source.indexOf('/**\n     * Find the token surface');
 assert.ok(start !== -1 && end > start, 'located the formatting section');
 
 const helpers = new Function(`${source.slice(start, end)}
-  return { chineseUnitDigits, chineseTokenText, chinesePanelNumber, chineseCompactReading, chineseBareReading, chineseSessionReading, chineseTextNode };`)();
+  return { chineseUnitDigits, chineseTokenText, chinesePanelNumber, chineseCompactReading, chineseBareReading, chineseSessionReading, chineseTextNode, setFractionDigits };`)();
 
 /** The compact trigger of a turn actions row: `N`, a magnitude letter, and the unit. */
 const turnTrigger = (text) => helpers.chineseTextNode(text, 'reading');
@@ -83,6 +83,31 @@ for (const [name, actual, expected] of cases) {
   if (!ok) failed += 1;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`);
 }
+
+// The settings row chooses 0..3 decimal places; the rule must follow it and
+// clamp anything outside the offered range.
+const digitCases = [
+  [0, 12345678, '1235万'],
+  [1, 12345678, '1234.6万'],
+  [2, 12345678, '1234.57万'],
+  [3, 12345678, '1234.568万'],
+  [0, 12000000, '1200万'],
+  [2, 12000000, '1200.00万'],
+  [0, 99999999, '1亿'],
+  [3, 99999999, '1.000亿'],
+];
+for (const [digits, value, expected] of digitCases) {
+  helpers.setFractionDigits(digits);
+  const actual = helpers.chineseUnitDigits(value);
+  const ok = actual === expected;
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${digits} decimals of ${value}: ${JSON.stringify(actual)} (expected ${JSON.stringify(expected)})`);
+}
+assert.equal(helpers.setFractionDigits(9), 3, 'clamps above the offered range');
+assert.equal(helpers.setFractionDigits(-2), 0, 'clamps negative input to zero');
+assert.equal(helpers.setFractionDigits('x'), 1, 'non-numeric input restores the default');
+helpers.setFractionDigits(1);
+assert.equal(helpers.chineseUnitDigits(12345678), '1234.6万', 'the default keeps one decimal');
 
 assert.equal(helpers.chineseUnitDigits(9999), null, 'below ten thousand has no myriad part');
 assert.equal(helpers.chineseUnitDigits(1_0000), '1.0万', 'the 万 boundary reading');
