@@ -29,7 +29,7 @@
 
 ## 设置
 
-设置 → 通用 → 显示 → **Token 用量小数位**：拖动滑块选择 0–3 位小数，旁边的示例会随精度变化。改动立即生效，不需要保存；设置保存在浏览器本地（`localStorage`，键 `dsh-chinese-numerical-unit:fractionDigits`），刷新后仍然有效。
+设置 → 通用 → 显示 → **Token 用量小数位**：拖动滑块选择 0–3 位小数，右侧直接显示「保留 N 位小数」。改动立即生效，不需要保存；设置保存在浏览器本地（`localStorage`，键 `dsh-chinese-numerical-unit:fractionDigits`），刷新后仍然有效。
 
 ## 数据来源
 

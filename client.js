@@ -764,12 +764,12 @@ window.__ModuleLoader__.load({
       zh: {
         'settings.decimals.title': 'Token 用量小数位',
         'settings.decimals.description': '万 / 亿 / 兆 读数保留的位数，改动立即生效。',
-        'settings.decimals.sample': '例如 {reading}',
+        'settings.decimals.value': '保留 {digits} 位小数',
       },
       en: {
         'settings.decimals.title': 'Token decimal places',
         'settings.decimals.description': 'Digits kept in 万/亿/兆 readings; changes apply immediately.',
-        'settings.decimals.sample': 'e.g. {reading}',
+        'settings.decimals.value': '{digits} decimal places',
       },
     };
 
@@ -803,7 +803,7 @@ window.__ModuleLoader__.load({
     };
     const ROW_CONTROL_STYLE = { flex: 'none', display: 'flex', alignItems: 'center', gap: 12 };
     const SLIDER_STYLE = { width: 132, cursor: 'pointer', accentColor: 'var(--dsw-alias-brand-primary)' };
-    const SAMPLE_STYLE = {
+    const VALUE_STYLE = {
       minWidth: 76,
       textAlign: 'right',
       fontSize: 13,
@@ -816,15 +816,13 @@ window.__ModuleLoader__.load({
      * Settings row that chooses how many decimals every reading keeps.
      *
      * The range input publishes on `input`, so the choice applies while it
-     * moves and never needs a save button. Its sample shows the live precision
-     * for an unrelated constant, so the row reads as feedback rather than as a
-     * second figure.
+     * moves and never needs a save button; the readout states the count in
+     * words instead of echoing a sample figure.
      * @param props - the slot's locale seat.
      * @returns the display-preference row.
      */
     function DecimalPlacesRow({ t }) {
       const [digits, setDigits] = React.useState(fractionDigits);
-      const sample = chineseExactCount(12345678);
       const change = (event) => {
         setFractionDigits(Number(event.currentTarget.value));
         setDigits(fractionDigits);
@@ -845,7 +843,7 @@ window.__ModuleLoader__.load({
             onChange: change,
             style: SLIDER_STYLE,
           }),
-          React.createElement('span', { style: SAMPLE_STYLE }, t('settings.decimals.sample', { reading: sample })),
+          React.createElement('span', { style: VALUE_STYLE }, t('settings.decimals.value', { digits })),
         ),
       );
     }
