@@ -4,4 +4,4 @@
 # plugin changes is rendered in the page.
 - insert:
     - id: chinese-numerical-unit
-      name: '@local/dsh-chinese-numerical-unit'
+      name: '@1lch2/dsh-chinese-numerical-unit'

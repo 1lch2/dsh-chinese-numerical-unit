@@ -48,7 +48,7 @@
  * disabling the bundle restores the shipped rendering.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-chinese-numerical-unit',
+  id: '@1lch2/dsh-chinese-numerical-unit',
   factory(require) {
     const React = require('react');
 

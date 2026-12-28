@@ -243,10 +243,10 @@ hold the dependency, editor, and line-ending rules: text files are stored with
 LF, binaries are left alone. Add a new binary asset's extension to
 `.gitattributes` when one is introduced.
 
-The package is MIT (`LICENSE`) and declares `author`, `license`, and `keywords`.
-Before publishing, decide the real package name — it is still the local
-`@local/...` scope — add a `repository` field, and keep `version` bumped for
-behavior changes plus matching entries in `README.md` and the two locale files.
+The package is MIT (`LICENSE`) and declares `author`, `license`, `keywords`,
+and the public `@1lch2/dsh-chinese-numerical-unit` name with its `repository`
+field. Keep `version` bumped for behavior changes plus matching entries in
+`README.md` and the two locale files.
 The bundle's own code has no dependencies; React and the Cordis runtime arrive
 from the shell's module table, so `package.json` must not grow runtime
 dependencies without checking the shell baseline first.
